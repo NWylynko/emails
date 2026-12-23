@@ -1,0 +1,12 @@
+# Confirmed false positives for the secret scan (see "Secret scan" in AGENTS.md).
+# Exact fingerprints only (commit:file:rule:line), each with a reason.
+
+# Made-up FORWARD_SECRET test value ("test-forward-secret-..."). The feature it
+# tested was removed in fcb19d3.
+4640bc7ac5c2120032eabe30847c38ee0c1c61d9:src/email/forwardAuthorization.test.ts:generic-api-key:12
+
+# The same made-up test value, in the pipeline test.
+4640bc7ac5c2120032eabe30847c38ee0c1c61d9:src/email/processInboundEmail.test.ts:generic-api-key:20
+
+# Deliberately wrong value ("wrong-secret-...") for the test that it is refused.
+4640bc7ac5c2120032eabe30847c38ee0c1c61d9:src/email/processInboundEmail.test.ts:generic-api-key:114
