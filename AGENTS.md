@@ -716,6 +716,33 @@ Test it with the real CLI rather than curl:
 EMAILS_API_URL=http://localhost:8787 EMAILS_API_TOKEN=<token> emails inboxes
 ```
 
+## Secret scan
+
+`.github/workflows/secret-scan.yml` runs gitleaks over the full history on every
+PR and every push to `main`. The check is called `gitleaks`; it is meant to be a
+required check, so don't rename the job. The repo and its Actions logs are
+public, so the output is redacted and must stay that way.
+
+If it fails:
+
+- **It could be a real credential:** treat it as leaked. Tell the owner, who
+  rotates it; removing it in a later commit does not help, because the scan (and
+  everyone else) reads history. Never paste the value into a PR, ticket or log.
+  If it is only in an unmerged branch, rebuild the branch without that commit
+  after the rotation.
+- **It is a confirmed fixture or public by design:** add the exact fingerprint
+  from the output to `.gitleaksignore` with a comment saying why. Don't
+  allowlist whole files, paths or rules. Inline `gitleaks:allow` comments are
+  ignored on purpose. Fingerprints include the commit, so rebasing changes them;
+  for a new fixture, pick an obviously fake value that doesn't match instead.
+
+Run it locally before pushing, with the version pinned in the workflow:
+
+```bash
+gitleaks git --redact --verbose --ignore-gitleaks-allow \
+  --log-opts="--full-history --remerge-diff HEAD" .
+```
+
 ## Testing
 
 ```bash
