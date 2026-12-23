@@ -1,0 +1,3 @@
+Throwaway file for testing the gitleaks check. The value below is made up,
+belongs to no service and has never been a real key. Do not merge.
+api_key = "gsm8gk9br3mrxsx926mrwvm7n277jrdvfbkmtzwm"
