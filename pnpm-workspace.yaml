@@ -21,6 +21,10 @@ minimumReleaseAge: 4320
 # prod/dev and the Cloudflare secret sync. Bump both majors together.
 overrides:
   "@next/env": "npm:@varlock/nextjs-integration@^1.2.5"
+  # Security overrides for build tools whose latest release still asks for a
+  # vulnerable version (MAIL-2). Drop each one once its parent moves past it.
+  "@node-minify/terser>terser": "^5.51.3"
+  "@esbuild-kit/core-utils>esbuild": "^0.25.12"
 
 minimumReleaseAgeExclude:
   # Pinned versions only: each entry exempts exactly one release, so remove it
