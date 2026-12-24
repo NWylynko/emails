@@ -581,6 +581,10 @@ secrets and never leave the Worker.
   new `_VARLOCK_ENV_KEY` at build time (build fails without it) and in the
   Worker's runtime secret store (every request 500s without it). Adopt it only
   together with that key in Infisical and the Cloudflare secret sync.
+- **Do not override `tar` to 8.x.** `@infisical/cli`'s preinstall script pipes
+  into `tar.x()`, which tar 8 breaks (`dest.on is not a function`), so
+  `pnpm install` fails and nothing deploys. Its latest release (0.46.4) still
+  asks for `tar@^7.5.22`; the tar alerts stay open until Infisical moves.
 - **postgres.js 4.x**: Next's bundler picks its Node build (`net`/`tls` under
   `nodejs_compat`), not the `workerd` export. Verified working inside workerd
   through local Hyperdrive. v4 lets the server infer parameter types
