@@ -1,0 +1,89 @@
+name: tests
+
+# See "Testing" in AGENTS.md. This repo and its logs are public, so every value
+# here is made up: no Infisical, no repository secrets, and never
+# `pull_request_target`, because this runs PR code. No path filters either: a
+# required check that doesn't run blocks the PR.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # `tests` and `typecheck` are names of required checks. Renaming one blocks
+  # every PR.
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The throwaway Postgres started below, never a shared database.
+      MIGRATIONS_DATABASE_URL: postgresql://postgres:made-up@localhost:5432/postgres
+      # The seeder only accepts the shared dev database unless told otherwise.
+      SEED_ALLOW_UNKNOWN_HOST: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Same major version as Neon. Not a `services:` container, because those
+      # can't pass server flags, and the seeder and tests insist on TLS. The
+      # image ships this self-signed certificate.
+      - name: Start a throwaway Postgres
+        run: |
+          docker run --detach --name throwaway-postgres \
+            --env POSTGRES_PASSWORD=made-up --publish 127.0.0.1:5432:5432 \
+            postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57 \
+            -c ssl=on \
+            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
+            -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+
+      - name: Install dependencies
+        run: corepack enable && pnpm install --frozen-lockfile
+
+      - name: Wait for Postgres
+        run: timeout 60 sh -c 'until docker exec throwaway-postgres pg_isready -h localhost; do sleep 1; done'
+
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm ci:test
+
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # `next typegen` loads next.config.ts, where varlock refuses to start
+      # unless every required variable in .env.schema has a value.
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_made_up
+      CLERK_SECRET_KEY: sk_made_up
+      API_TOKEN: made-up
+      SITE_URL: https://emails.example.com
+      MAIL_FROM: noreply@example.com
+      RESEND_KEY: re_made_up
+      PUSHER_APP_ID: made-up
+      PUSHER_KEY: made-up
+      PUSHER_CLUSTER: made-up
+      PUSHER_SECRET: made-up
+      BEAMS_INSTANCE_ID: made-up
+      BEAMS_SECRET: made-up
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: corepack enable && pnpm install --frozen-lockfile
+
+      - run: pnpm ci:typecheck
