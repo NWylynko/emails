@@ -474,8 +474,8 @@ live in Infisical (project "emails", environments `dev` and `prod`) and are
 injected by the Infisical CLI; `.env.schema` is the committed, value-free schema
 that varlock validates against. Nothing is written to disk.
 
-Every script is already wrapped in `infisical run`, so there is nothing to
-remember — but if you invoke a build or the Worker directly, wrap it yourself or
+Every script that needs values is already wrapped in `infisical run` (except the
+unwrapped halves CI uses, see "Testing"), so there is nothing to remember — but if you invoke a build or the Worker directly, wrap it yourself or
 it will fail on missing values.
 
 Two things that are NOT in Infisical, on purpose:
@@ -754,6 +754,27 @@ pnpm test        # node --test, against the seeded dev database
 pnpm typecheck   # next typegen + wrangler types + tsc --noEmit
 ```
 
+Both also run in GitHub Actions (`.github/workflows/tests.yml`) on every PR and
+every push to `main`, in full, with no path filters. The checks are called
+`tests` and `typecheck`; they are meant to be required checks, so don't rename
+the jobs.
+
+- **CI and agents run the same commands.** `ci:test`, `ci:typecheck`,
+  `db:migrate` and `db:seed` hold the real command and expect their variables to
+  be set already. `pnpm test`, `pnpm typecheck`, `db:migrate:dev` and
+  `db:seed:dev` run those same scripts under `infisical run`. Change the
+  unwrapped script, never one side only. The wrappers use `node --run`, not
+  `pnpm`, because `corepack pnpm` does not put pnpm on the PATH.
+- **CI has no real secret, and must not get one.** The repo and its logs are
+  public. Every value in the workflow is made up. Only `searchEmails.test.ts`
+  needs anything from outside: a migrated, seeded database. The `tests` job
+  starts a throwaway Postgres 17 (Neon's version) for it, with TLS on because
+  the seeder and that test insist on it. `typecheck` needs the values only
+  because `next typegen` makes varlock validate `.env.schema`.
+- **A new `@required` variable in `.env.schema` needs a made-up value in the
+  `typecheck` job too**, or that check fails with "Value is required but is
+  currently empty". Pick one gitleaks accepts.
+
 `pnpm test` uses Node's built-in test runner and TypeScript stripping — no
 vitest, no jest, no config file. Tests are `*.test.ts` beside the code they
 cover.
@@ -765,7 +786,7 @@ quietly stops running half its tests. Verified: unquoted, a file at
 `src/search/deep/nested.test.ts` is never discovered.
 
 **The search tests need a seeded database**: run `pnpm db:seed:dev -- --reset`
-first. They are deliberately end-to-end — a real postgres.js client against the
+first (CI seeds its own). They are deliberately end-to-end — a real postgres.js client against the
 real dev database, running the same `searchEmails` the website calls, asserting
 on rows Postgres actually returned. They fail with an explicit message rather
 than a confusing assertion if the corpus is missing.
