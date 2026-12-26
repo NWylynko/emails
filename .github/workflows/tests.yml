@@ -18,10 +18,38 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
+    # The image agents work in, by digest, so a commit passes or fails the same
+    # way for both. It has every tool: install none here. Keep it the same as
+    # .dev-image; the first step fails otherwise.
+    container: &dev-image
+      image: &dev-image-name ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-9c17ce89e4d1@sha256:4914e60691b8ca35900ce25e0610536b1d9f59ad39124e5a361e90edf1cf7249
+      env:
+        DEV_IMAGE: *dev-image-name
+      options: --init
+    # GitHub runs a container's steps as root. Agents work as node.
+    defaults: &as-node
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
     timeout-minutes: 10
+    services:
+      # The same major version as Neon. With TLS, because the seeder and the
+      # tests insist on it; the image ships this self-signed certificate.
+      throwaway-postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_PASSWORD: made-up
+        command: >-
+          -c ssl=on
+          -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
+          -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+        options: >-
+          --health-cmd "pg_isready -h localhost"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
     env:
-      # The throwaway Postgres started below, never a shared database.
-      MIGRATIONS_DATABASE_URL: postgresql://postgres:made-up@localhost:5432/postgres
+      # The throwaway Postgres above, never a shared database.
+      MIGRATIONS_DATABASE_URL: postgresql://postgres:made-up@throwaway-postgres:5432/postgres
       # The seeder only accepts the shared dev database unless told otherwise.
       SEED_ALLOW_UNKNOWN_HOST: "1"
     steps:
@@ -29,35 +57,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-
-      # Same major version as Neon. Not a `services:` container, because those
-      # can't pass server flags, and the seeder and tests insist on TLS. The
-      # image ships this self-signed certificate.
-      - name: Start a throwaway Postgres
+      - &same-as-a-workspace
+        name: Check the image and give node the checkout
+        shell: bash
         run: |
-          docker run --detach --name throwaway-postgres \
-            --env POSTGRES_PASSWORD=made-up --publish 127.0.0.1:5432:5432 \
-            postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57 \
-            -c ssl=on \
-            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
-            -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+          if [ "$DEV_IMAGE" != "$(cat .dev-image)" ]; then
+            echo "::error::.dev-image and .github/workflows/tests.yml name different images. Change both."; exit 1
+          fi
+          if [ "$(node --version)" != "$(cat .nvmrc)" ]; then
+            echo "::error::The dev image has Node $(node --version), but .nvmrc says $(cat .nvmrc)."; exit 1
+          fi
+          chown -R node:node .
 
       - name: Install dependencies
-        run: corepack enable && pnpm install --frozen-lockfile
+        run: corepack pnpm install --frozen-lockfile
 
-      - name: Wait for Postgres
-        run: timeout 60 sh -c 'until docker exec throwaway-postgres pg_isready -h localhost; do sleep 1; done'
-
-      - run: pnpm db:migrate
-      - run: pnpm db:seed
-      - run: pnpm ci:test
+      - run: corepack pnpm db:migrate
+      - run: corepack pnpm db:seed
+      - run: corepack pnpm ci:test
 
   typecheck:
     name: typecheck
     runs-on: ubuntu-latest
+    container: *dev-image
+    defaults: *as-node
     timeout-minutes: 10
     env:
       # `next typegen` loads next.config.ts, where varlock refuses to start
@@ -79,11 +102,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
+      - *same-as-a-workspace
 
       - name: Install dependencies
-        run: corepack enable && pnpm install --frozen-lockfile
+        run: corepack pnpm install --frozen-lockfile
 
-      - run: pnpm ci:typecheck
+      - run: corepack pnpm ci:typecheck

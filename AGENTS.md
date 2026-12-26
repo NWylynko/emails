@@ -768,12 +768,37 @@ the jobs.
 - **CI has no real secret, and must not get one.** The repo and its logs are
   public. Every value in the workflow is made up. Only `searchEmails.test.ts`
   needs anything from outside: a migrated, seeded database. The `tests` job
-  starts a throwaway Postgres 17 (Neon's version) for it, with TLS on because
+  has a throwaway Postgres 17 (Neon's version) for it, with TLS on because
   the seeder and that test insist on it. `typecheck` needs the values only
   because `next typegen` makes varlock validate `.env.schema`.
 - **A new `@required` variable in `.env.schema` needs a made-up value in the
   `typecheck` job too**, or that check fails with "Value is required but is
   currently empty". Pick one gitleaks accepts.
+
+### The dev image
+
+Agents and CI start from the same image, so a commit passes or fails the same
+way for both. `.dev-image` names it on one line, with tag and digest. It is
+ADM's own public `adm-dev` image, not one of ours: it already has Node as in
+`.nvmrc`, corepack for the pnpm that `package.json` pins, Rust for `cli/`, the
+Docker and Infisical CLIs, and Chromium. Build our own only when we need a tool
+it lacks (`docs/custom-images.md` in `NWylynko/agentic-dev-machines` says how).
+
+- **ADM reads `.dev-image`** on `main` when it creates an agent for this repo,
+  once the owner has allowed the image with `adm repos dev-image`. A workspace
+  knows its own image as `DEV_IMAGE`; if that differs from `.dev-image`, run
+  `adm update-workspace` before trusting a difference with CI.
+- **CI names the same image** at the top of `tests.yml`, because a workflow
+  can't read a file there without an extra job, and a required check whose
+  extra job fails counts as passed. Both jobs fail if the two lines differ, or
+  if the image's Node isn't `.nvmrc`'s.
+- **To update it**, after each `adm update`: take the tag of the
+  [ADM release](https://github.com/NWylynko/agentic-dev-machines/releases) the
+  cluster runs, get its digest with `docker buildx imagetools inspect
+  ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-<commit>`, and change both
+  lines in one PR. That PR is tested in the new image. If ADM moved to another
+  Node, change `.nvmrc` in the same PR.
+- **CI installs no tools.** Never add a setup step; the image is the one place.
 
 `pnpm test` uses Node's built-in test runner and TypeScript stripping — no
 vitest, no jest, no config file. Tests are `*.test.ts` beside the code they
