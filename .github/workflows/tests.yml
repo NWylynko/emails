@@ -8,6 +8,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # ship.yml runs exactly these jobs before it moves `live`.
+  workflow_call:
 
 permissions:
   contents: read

@@ -39,10 +39,44 @@ deploying from a laptop is how a dev-built artifact ends up in production, and
 the build must run under prod values because the Clerk publishable key is
 inlined into client assets.
 
+### Shipping
+
+**Merging to `main` deploys nothing.** Cloudflare deploys the `live` branch, and
+`.github/workflows/ship.yml` is the only thing that moves it, and only forward.
+Each run takes the commit `main` had when the run was started, runs the whole of
+`tests.yml` on it, and moves `live` there if every job passed. A red run ships
+nothing. With nothing new it stops at once. The run's summary lists the commits
+and migrations it ships.
+
+| Run | When | Command |
+|---|---|---|
+| Planned | 03:30, 09:30, 15:30 and 21:30 UTC | `gh workflow run ship.yml` |
+| Urgent | something is broken for users in production now | `gh workflow run ship.yml -f reason="inbound mail is lost since 14:00"` |
+
+- **The project's bot starts the planned runs**, from its own schedule.
+  `ship.yml` has no `schedule`, because GitHub starts those hours late
+  (CLUB-280). A missed time is no problem: the batch goes with the next one. The
+  times keep clear of 02:12 to 02:45 UTC, Clubhouse's release.
+- **A planned run ships nothing within 5 hours of the last planned ship**, so a
+  second one started by mistake does no harm. Five and not six, so that a late
+  run doesn't block the next.
+- **An urgent run** skips that wait, never the tests, and cancels a ship in
+  progress. It ships everything on `main`, so revert first what isn't fit. If
+  Cloudflare is still building the last ship, let that finish: two builds must
+  not migrate at the same time.
+- **A green run proves that `live` moved, not that the deploy worked.** Look at
+  the `Workers Builds: emails` check on the commit afterwards.
+
+**To roll back:** revert on `main`, then ship that as urgent. `live` never moves
+back. Faster, by whoever has the Cloudflare login: the Worker, Deployments,
+Rollback. That lasts only until the next ship, so still revert on `main`.
+Neither undoes a migration; that takes a new one.
+
 Cloudflare Workers Builds settings:
 
 | field | value |
 |-------|-------|
+| Production branch | `live` |
 | Build command | `pnpm ci:build` |
 | Deploy command | `pnpm ci:deploy` |
 | Non-production branch builds | **off** |
@@ -80,9 +114,9 @@ migrate the live database before review.
 (set as build variables in the Cloudflare dashboard — the names the Infisical
 CLI reads),
 exports the resulting `INFISICAL_TOKEN`, and runs
-`opennextjs-cloudflare build --env=production`. Pushing to `main` triggers a
-Workers Builds build + deploy (verified live: a push lands as a new deployed
-version within ~3 minutes).
+`opennextjs-cloudflare build --env=production`. A push to
+`live` triggers a Workers Builds build + deploy, which takes one to three
+minutes.
 
 The Infisical CLI is a devDependency, so `pnpm install` provides it — but it
 ships its binary via a preinstall hook, so `@infisical/cli` must stay listed
@@ -253,8 +287,8 @@ into one before it ever reached production.
 
 ### Production migrations run in CI
 
-`pnpm ci:build` runs `pnpm ci:migrate` before it builds, so a push to `main`
-applies pending migrations and only then builds and deploys. That ordering is
+`pnpm ci:build` runs `pnpm ci:migrate` before it builds, so a ship applies
+every pending migration and only then builds and deploys. That ordering is
 the point: the schema is always at or ahead of the code that reads it, and the
 "migrated before deployed" rule cannot be forgotten.
 
@@ -270,14 +304,19 @@ Consequences worth knowing before writing a migration:
   where the new schema is live under the old Worker. Additive changes (a new
   column, a new index) are invisible to it. A *destructive* change — dropping or
   renaming a column the deployed Worker still selects — breaks production during
-  that window. Split those across two deploys: stop reading it, deploy, then
-  drop it.
+  that window. Split those across two **ships**: stop reading it, ship, and
+  merge the migration that drops it only after that deploy is live. Two merges
+  are not enough: they can go out in the same ship, and then the column is
+  dropped while the old Worker still reads it.
+- **A ship applies all its migrations in one transaction.** Either all of them
+  land or none, and a table one of them locks stays locked until the last is
+  done. Ship a migration that rewrites a table without others.
 - **`MIGRATIONS_DATABASE_URL` must exist in Infisical's prod environment.**
   Without it the build fails with an explicit message from `drizzle.config.ts`.
   Prefer the unpooled endpoint (see "Why a connection string exists at all").
 - Two builds racing could both run `migrate`. drizzle records applied migrations
-  in `drizzle.__drizzle_migrations`, but takes no advisory lock, so avoid
-  pushing twice in quick succession behind a long migration.
+  in `drizzle.__drizzle_migrations`, but takes no advisory lock, so don't
+  ship while the last ship is still building.
 
 `pnpm db:migrate:prod` still exists for applying a migration by hand, but the
 normal path is to let CI do it.
@@ -755,7 +794,8 @@ pnpm typecheck   # next typegen + wrangler types + tsc --noEmit
 ```
 
 Both also run in GitHub Actions (`.github/workflows/tests.yml`) on every PR and
-every push to `main`, in full, with no path filters. The checks are called
+every push to `main`, in full, with no path filters, and again in every ship
+(see "Shipping"). The checks are called
 `tests` and `typecheck`; they are meant to be required checks, so don't rename
 the jobs.
 
@@ -910,7 +950,7 @@ Done:
 
 - **Cutover complete.** Infisical -> Cloudflare secret sync live
   (all 11 values in the Worker store). Workers Builds deploys on push to
-  `main`. The production hostname is a Custom Domain on the `emails` Worker and the
+  `live` (it was `main` until MAIL-4). The production hostname is a Custom Domain on the `emails` Worker and the
   Vercel deployment is deleted. Both Email Routing rules (a literal address +
   catch-all) deliver to this Worker. Verified live: Clerk redirect, sign-in
   page, `/v1` with the prod token against the prod database, and two real
