@@ -834,7 +834,9 @@ finish before you push.
   "Déjà vu", environment `dev`, folder `/emails`. MAIL-4 has the command. Never
   print it. Recording without this step comes with DEJA-47.
 - **Without the token, with uncommitted files or in another image than
-  `.dev-image`,** every test runs and nothing is recorded.
+  `.dev-image`,** every test runs and nothing is recorded. A green run doesn't
+  tell: only the line `dejavu: saved N results` does. A whole `describe` is one
+  result, so N is lower than the number of tests.
 - **It makes its own Postgres and removes it,** so a pass covers this commit's
   migrations. `pnpm test` uses the shared dev database and records nothing.
 - **A recorded failure stops the PR's `tests` at once.** Fix the code and commit.
