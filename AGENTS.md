@@ -797,7 +797,9 @@ pnpm typecheck   # next typegen + wrangler types + tsc --noEmit
 Both also run in GitHub Actions on every PR, every push to `main` and in every
 ship (see "Shipping"), with no path filters. The checks are called `tests` and
 `typecheck` and are required, so don't rename the jobs. Never give them an `if`
-or `needs` either: GitHub counts a skipped required check as passed.
+or `needs` either: GitHub counts a skipped required check as passed. For the same
+reason no other job may be called `tests`, `typecheck` or `gitleaks`; in
+`ship.yml` they are `ship-tests` and `ship-typecheck`.
 
 | workflow | runs on | tests |
 |---|---|---|

@@ -121,7 +121,7 @@ test("main and ships run the plain test command, without Déjà vu or a login fo
     "./.github/workflows/tests.yml",
     "./.github/workflows/typecheck.yml",
   ]);
-  assert.match(ship, /^  move-live:\n    needs: \[pick, tests, typecheck\]\n/m);
+  assert.match(ship, /^  move-live:\n    needs: \[pick, ship-tests, ship-typecheck\]\n/m);
 });
 
 test("only the pull request's tests and the deleted-branch report get a login, so a ship can call the rest", () => {
@@ -132,6 +132,23 @@ test("only the pull request's tests and the deleted-branch report get a login, s
     return /id-token/.test(workflow);
   });
   assert.deepEqual(withLogin.sort(), ["deleted-branches.yml", "pull-request-tests.yml"]);
+});
+
+test("only the real checks have the name of a required check, because GitHub counts a skipped job as passed", () => {
+  const folder = join(REPOSITORY, ".github/workflows");
+  const found = readdirSync(folder).flatMap((file) => {
+    const [, jobs = ""] = read(`.github/workflows/${file}`).split(/^jobs:\n/m);
+    const idsAndNames = [...jobs.matchAll(/^  (["']?)([\w-]+)\1:|^    name: *(["']?)(.*?)\3 *(?:#.*)?$/gm)];
+    assert.ok(idsAndNames.length > 0, `${file} has jobs`);
+    const required = idsAndNames.map(([, , id, , name]) => id ?? name!).filter((name) => ["tests", "typecheck", "gitleaks"].includes(name));
+    return [...new Set(required)].map((name) => `${file}: ${name}`);
+  });
+  assert.deepEqual(found.sort(), [
+    "pull-request-tests.yml: tests",
+    "secret-scan.yml: gitleaks",
+    "tests.yml: tests",
+    "typecheck.yml: typecheck",
+  ]);
 });
 
 test("a pull request runs the same tests as main, on the same database, and always reports `tests`", () => {
