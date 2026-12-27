@@ -14,6 +14,7 @@
     "ci:deploy": "OPEN_NEXT_DEPLOY=true wrangler deploy --env production",
     "test": "infisical run --env=dev --projectId=db9d19ba-bf66-41b9-995b-d297bdb9f182 -- node --run ci:test --",
     "ci:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.ts\"",
+    "test:recorded": "bash src/dejavu/testsThroughDejavu.sh",
     "db:generate": "drizzle-kit generate",
     "db:check": "drizzle-kit check",
     "db:migrate:dev": "infisical run --env=dev --projectId=db9d19ba-bf66-41b9-995b-d297bdb9f182 -- node --run db:migrate --",

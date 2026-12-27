@@ -44,7 +44,7 @@ inlined into client assets.
 **Merging to `main` deploys nothing.** Cloudflare deploys the `live` branch, and
 `.github/workflows/ship.yml` is the only thing that moves it, and only forward.
 Each run takes the commit `main` had when the run was started, runs the whole of
-`tests.yml` on it, and moves `live` there if every job passed. A red run ships
+`tests.yml` and `typecheck.yml` on it, and moves `live` there if both passed. A red run ships
 nothing. With nothing new it stops at once. The run's summary lists the commits
 and migrations it ships.
 
@@ -790,14 +790,22 @@ gitleaks git --redact --verbose --ignore-gitleaks-allow \
 
 ```bash
 pnpm test        # node --test, against the seeded dev database
+pnpm test:recorded  # the same tests, recorded for the PR; commit first, see "Déjà vu"
 pnpm typecheck   # next typegen + wrangler types + tsc --noEmit
 ```
 
-Both also run in GitHub Actions (`.github/workflows/tests.yml`) on every PR and
-every push to `main`, in full, with no path filters, and again in every ship
-(see "Shipping"). The checks are called
-`tests` and `typecheck`; they are meant to be required checks, so don't rename
-the jobs.
+Both also run in GitHub Actions on every PR, every push to `main` and in every
+ship (see "Shipping"), with no path filters. The checks are called `tests` and
+`typecheck` and are required, so don't rename the jobs. Never give them an `if`
+or `needs` either: GitHub counts a skipped required check as passed. For the same
+reason no other job may be called `tests`, `typecheck` or `gitleaks`; in
+`ship.yml` they are `ship-tests` and `ship-typecheck`.
+
+| workflow | runs on | tests |
+|---|---|---|
+| `pull-request-tests.yml` | PRs | those that haven't passed on this commit, see "Déjà vu" |
+| `tests.yml` | `main`, ships | all, always |
+| `typecheck.yml` | PRs, `main`, ships | the type check |
 
 - **CI and agents run the same commands.** `ci:test`, `ci:typecheck`,
   `db:migrate` and `db:seed` hold the real command and expect their variables to
@@ -811,9 +819,40 @@ the jobs.
   has a throwaway Postgres 17 (Neon's version) for it, with TLS on because
   the seeder and that test insist on it. `typecheck` needs the values only
   because `next typegen` makes varlock validate `.env.schema`.
+- **The database service is written three times,** the same each time: in
+  `tests.yml`, `pull-request-tests.yml` and `throwawayPostgres.compose.yml`.
 - **A new `@required` variable in `.env.schema` needs a made-up value in the
   `typecheck` job too**, or that check fails with "Value is required but is
   currently empty". Pick one gitleaks accepts.
+
+### Déjà vu: a pull request doesn't repeat what passed on its commit
+
+**Commit, run `pnpm test:recorded`, then push that commit.**
+[Déjà vu](https://github.com/NWylynko/deja-vu) then knows which tests passed on
+exactly this code, and `tests` on the PR leaves them out. Wait for the run to
+finish before you push.
+
+- **It needs `DEJAVU_TOKEN`,** for that one command only: Infisical, project
+  "Déjà vu", environment `dev`, folder `/emails`. MAIL-4 has the command. Never
+  print it. Recording without this step comes with DEJA-47.
+- **Without the token, with uncommitted files or in another image than
+  `.dev-image`,** every test runs and nothing is recorded. A green run doesn't
+  tell: only the line `dejavu: saved N results` does. A whole `describe` is one
+  result, so N is lower than the number of tests.
+- **It makes its own Postgres and removes it,** so a pass covers this commit's
+  migrations. `pnpm test` uses the shared dev database and records nothing.
+- **A recorded failure stops the PR's `tests` at once.** Fix the code and commit.
+  Only if the code isn't to blame, use "Re-run jobs".
+- **A PR's `tests` run on the branch's own commit,** not its merge with `main`.
+  The two are first tested together on `main`.
+- **`main` and ships never use it.** They run `ci:test` in `tests.yml`, which has
+  no login for it. Keep `id-token: write` out of `tests.yml` and `typecheck.yml`:
+  `ship.yml` calls them with `contents: read`, and GitHub refuses to start a
+  whole run if a called job asks for more.
+- **Each test has to pass without the others,** because those can be left out.
+- **`deleted-branches.yml`** reports deleted branches, so their results go.
+- **`scripts/dejavu` is a copy** from Déjà vu's repository. Don't edit it here.
+- `src/dejavu/testsThroughDejavu.test.ts` holds the workflows to these rules.
 
 ### The dev image
 
@@ -828,16 +867,16 @@ it lacks (`docs/custom-images.md` in `NWylynko/agentic-dev-machines` says how).
   once the owner has allowed the image with `adm repos dev-image`. A workspace
   knows its own image as `DEV_IMAGE`; if that differs from `.dev-image`, run
   `adm update-workspace` before trusting a difference with CI.
-- **CI names the same image** at the top of `tests.yml`, because a workflow
-  can't read a file there without an extra job, and a required check whose
-  extra job fails counts as passed. Both jobs fail if the two lines differ, or
-  if the image's Node isn't `.nvmrc`'s.
+- **CI names the same image** in `tests.yml`, `pull-request-tests.yml` and
+  `typecheck.yml`, because a workflow can't read a file there without an extra
+  job, and a required check whose extra job fails counts as passed. Each job
+  fails if its line differs, or if the image's Node isn't `.nvmrc`'s.
 - **To update it**, after each `adm update`: take the tag of the
   [ADM release](https://github.com/NWylynko/agentic-dev-machines/releases) the
   cluster runs, get its digest with `docker buildx imagetools inspect
-  ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-<commit>`, and change both
-  lines in one PR. That PR is tested in the new image. If ADM moved to another
-  Node, change `.nvmrc` in the same PR.
+  ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-<commit>`, and change all
+  four lines in one PR. That PR is tested in the new image. If ADM moved to
+  another Node, change `.nvmrc` and `dejavu.json` in the same PR.
 - **CI installs no tools.** Never add a setup step; the image is the one place.
 
 `pnpm test` uses Node's built-in test runner and TypeScript stripping — no

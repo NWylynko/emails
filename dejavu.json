@@ -1,0 +1,8 @@
+{
+  "suites": {
+    "tests": {
+      "command": ["node", "--no-warnings", "--test", "src/**/*.test.ts"],
+      "language": "node@24.18.0"
+    }
+  }
+}

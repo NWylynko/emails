@@ -42,16 +42,27 @@ jobs:
           SHIP_REASON: ${{ inputs.reason }}
         run: bash src/ship/pickCommitToShip.sh
 
-  suite:
+  # Every test, never Déjà vu. GitHub refuses to start the ship if a workflow
+  # called here asks for more than `contents: read`. Never call a job here
+  # `tests` or `typecheck`: it is skipped when there is nothing to ship, and a
+  # skipped job with a required check's name counts as that check passed.
+  ship-tests:
     needs: pick
     if: needs.pick.outputs.commit != ''
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
 
-  # Runs only if every job of `suite` passed. The only job that may write.
+  ship-typecheck:
+    needs: pick
+    if: needs.pick.outputs.commit != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/typecheck.yml
+
+  # Runs only if both of them passed. The only job that may write.
   move-live:
-    needs: [pick, suite]
+    needs: [pick, ship-tests, ship-typecheck]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -1,0 +1,79 @@
+name: pull request tests
+
+# The tests of a pull request, without those that Déjà vu knows have passed on
+# exactly this commit. main and ships run all of them, in tests.yml. See
+# "Testing" in AGENTS.md.
+#
+# This repo and its logs are public, so every value here is made up: no
+# Infisical, no repository secrets, and never `pull_request_target`, because
+# this runs PR code. No path filters either: a required check that doesn't run
+# blocks the PR.
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  # `tests` is the name of a required check: renaming it blocks every PR. Never
+  # give the job an `if` or `needs`, because GitHub counts a skipped one as passed.
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    # The image agents work in, by digest, so a commit passes or fails the same
+    # way for both. It has every tool: install none here. Keep it the same as
+    # .dev-image; the first step fails otherwise.
+    container:
+      image: &dev-image-name ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-9c17ce89e4d1@sha256:4914e60691b8ca35900ce25e0610536b1d9f59ad39124e5a361e90edf1cf7249
+      env:
+        DEV_IMAGE: *dev-image-name
+      options: --init
+    # GitHub runs a container's steps as root. Agents work as node.
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Déjà vu's login. It can't change anything on GitHub.
+    services:
+      # The same major version as Neon. With TLS, because the seeder and the
+      # tests insist on it; the image ships this self-signed certificate.
+      throwaway-postgres:
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_PASSWORD: made-up
+        command: >-
+          -c ssl=on
+          -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
+          -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+        options: >-
+          --health-cmd "pg_isready -h localhost"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      # The throwaway Postgres above, never a shared database.
+      MIGRATIONS_DATABASE_URL: postgresql://postgres:made-up@throwaway-postgres:5432/postgres
+      # The seeder only accepts the shared dev database unless told otherwise.
+      SEED_ALLOW_UNKNOWN_HOST: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The branch's own commit, which its agent tested, not a merge with main.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Check the image and give node the checkout
+        shell: env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN bash -e {0}
+        run: |
+          if [ "$DEV_IMAGE" != "$(cat .dev-image)" ]; then
+            echo "::error::.dev-image and .github/workflows/pull-request-tests.yml name different images. Change both."; exit 1
+          fi
+          if [ "$(node --version)" != "$(cat .nvmrc)" ]; then
+            echo "::error::The dev image has Node $(node --version), but .nvmrc says $(cat .nvmrc)."; exit 1
+          fi
+          chown -R node:node .
+
+      # Stops at once if a test already failed on this commit, and installs
+      # nothing if all of them passed.
+      - run: bash src/dejavu/testsThroughDejavu.sh
