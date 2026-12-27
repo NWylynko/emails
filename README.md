@@ -171,8 +171,8 @@ pnpm dev           # http://localhost:3000
 pnpm test          # end-to-end tests against the seeded dev database
 ```
 
-Deploys happen only in CI: a push to `main` runs migrations, builds, and deploys
-via Cloudflare Workers Builds.
+Deploys happen only in CI: `ship.yml` tests a batch from `main` and moves the
+`live` branch, then Cloudflare Workers Builds runs migrations, builds, and deploys.
 
 **Before changing anything, read [`AGENTS.md`](AGENTS.md).** It's the detailed
 operating manual — databases, migrations, deploys, secrets, and the many

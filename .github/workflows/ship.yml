@@ -1,0 +1,80 @@
+name: ship
+run-name: ${{ inputs.reason != '' && 'urgent ship' || 'planned ship' }}
+
+# The only thing that moves `live`, which Cloudflare deploys. See "Shipping" in
+# AGENTS.md. No `schedule`: GitHub starts those hours late (CLUB-280), so the
+# project's bot starts the planned runs.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Urgent only: what is broken for users in production right now. Cancels a ship in progress. Leave empty for a planned run."
+        type: string
+        required: false
+
+permissions: {}
+
+# One at a time. A planned run waits; only an urgent one cancels.
+concurrency:
+  group: ship
+  cancel-in-progress: ${{ inputs.reason != '' }}
+
+# Every job works on the commit main had when the run was started (github.sha),
+# also if the run had to wait or a job is run again.
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHIP_REASON: ${{ inputs.reason }}
+        run: bash src/ship/pickCommitToShip.sh
+
+  suite:
+    needs: pick
+    if: needs.pick.outputs.commit != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tests.yml
+
+  # Runs only if every job of `suite` passed. The only job that may write.
+  move-live:
+    needs: [pick, suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      statuses: write
+    env:
+      COMMIT: ${{ needs.pick.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The ruleset on live requires this status, and the next planned run reads
+      # when this ship was and whether it was planned.
+      - name: Record on the commit that it passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ inputs.reason != '' && 'urgent' || 'planned' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+            -f state=success -f context=ship -f description="$KIND" -f target_url="$RUN_URL"
+
+      # Without force, so GitHub refuses anything but a move forward.
+      - name: Move live to the tested commit
+        run: git push origin "$COMMIT:refs/heads/live"
