@@ -1,0 +1,65 @@
+name: typecheck
+
+# See "Testing" in AGENTS.md. This repo and its logs are public, so every value
+# here is made up: no Infisical, no repository secrets, and never
+# `pull_request_target`, because this runs PR code. No path filters either: a
+# required check that doesn't run blocks the PR.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # ship.yml runs exactly this before it moves `live`.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # `typecheck` is the name of a required check. Renaming it blocks every PR.
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    container:
+      image: &dev-image-name ghcr.io/nwylynko/agentic-dev-machines/adm-dev:sha-9c17ce89e4d1@sha256:4914e60691b8ca35900ce25e0610536b1d9f59ad39124e5a361e90edf1cf7249
+      env:
+        DEV_IMAGE: *dev-image-name
+      options: --init
+    defaults:
+      run:
+        shell: setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash -e {0}
+    timeout-minutes: 10
+    env:
+      # `next typegen` loads next.config.ts, where varlock refuses to start
+      # unless every required variable in .env.schema has a value.
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_made_up
+      CLERK_SECRET_KEY: sk_made_up
+      API_TOKEN: made-up
+      SITE_URL: https://emails.example.com
+      MAIL_FROM: noreply@example.com
+      RESEND_KEY: re_made_up
+      PUSHER_APP_ID: made-up
+      PUSHER_KEY: made-up
+      PUSHER_CLUSTER: made-up
+      PUSHER_SECRET: made-up
+      BEAMS_INSTANCE_ID: made-up
+      BEAMS_SECRET: made-up
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the image and give node the checkout
+        shell: bash
+        run: |
+          if [ "$DEV_IMAGE" != "$(cat .dev-image)" ]; then
+            echo "::error::.dev-image and .github/workflows/typecheck.yml name different images. Change both."; exit 1
+          fi
+          if [ "$(node --version)" != "$(cat .nvmrc)" ]; then
+            echo "::error::The dev image has Node $(node --version), but .nvmrc says $(cat .nvmrc)."; exit 1
+          fi
+          chown -R node:node .
+
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - run: corepack pnpm ci:typecheck
