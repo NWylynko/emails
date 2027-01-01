@@ -786,6 +786,14 @@ gitleaks git --redact --verbose --ignore-gitleaks-allow \
   --log-opts="--full-history --remerge-diff HEAD" .
 ```
 
+## Comments
+
+Comments are rare. Write one only for what the code can't show: a value or protocol repeated in another file, language or repository, a limit or quirk of something outside, or a trap that the next change would fall into. Don't say what the code does, and don't tell its history or name its ticket: that goes in the commit message or a doc.
+
+Keep comments that a tool reads, such as `eslint-disable`, `@ts-expect-error`, drizzle's `--> statement-breakpoint` and the version behind a pinned action. Leave generated files alone.
+
+In code you're already changing, delete comments that break this rule and correct those that are out of date. Don't clean up the rest of the repository.
+
 ## Testing
 
 ```bash
